@@ -15,6 +15,14 @@ pub fn update(app: &mut App, key_event: KeyEvent) {
         Screen::LiveCapture => match key_event.code {
             KeyCode::Esc | KeyCode::Char('q') => app.quit(),
             KeyCode::Char('c') | KeyCode::Char('C') if key_event.modifiers == KeyModifiers::CONTROL => app.quit(),
+            KeyCode::Up | KeyCode::Char('k') => app.select_prev_packet(),
+            KeyCode::Down | KeyCode::Char('j') => app.select_next_packet(),
+            KeyCode::Enter => app.open_packet_detail(),
+            _ => {}
+        },
+        Screen::PacketDetail => match key_event.code {
+            KeyCode::Esc | KeyCode::Char('q') => app.close_packet_detail(),
+            KeyCode::Char('c') | KeyCode::Char('C') if key_event.modifiers == KeyModifiers::CONTROL => app.quit(),
             _ => {}
         }
     };
