@@ -6,6 +6,8 @@ services:
     networks:
       packet-net:
         ipv4_address: 192.168.67.10
+    volumes:
+      - .:/workspace
     stdin_open: true
     tty: true
     cap_add:
@@ -22,7 +24,7 @@ services:
 networks:
   packet-net:
     driver: bridge
-    internal: true
+    #  internal: true
     ipam:
       config:
         - subnet: 192.168.67.0/24
