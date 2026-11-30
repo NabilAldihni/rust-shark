@@ -10,6 +10,8 @@ services:
       - .:/workspace
     stdin_open: true
     tty: true
+    dns:
+      - 1.1.1.1
     cap_add:
       - NET_RAW
 
