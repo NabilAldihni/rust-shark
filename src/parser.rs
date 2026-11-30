@@ -109,6 +109,7 @@ pub struct PacketLayers {
     pub network: Option<Network>, // network layer
     pub transport: Option<Transport>, // transport layer
     pub application: Option<Application>,
+    pub payload: Vec<u8>,
     pub data_offset: usize // Note: raw_packet[data_offset:] is the data body
 }
 
@@ -351,7 +352,7 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
         0x0800 => Ipv4Layer::parse(&bytes[offset..]).map(|(l, o)| (Network::Ipv4(l), o, l.protocol)),
         0x86dd => Ipv6Layer::parse(&bytes[offset..]).map(|(l, o)| (Network::Ipv6(l), o, l.next_hdr)),
         0x0806 => ArpLayer::parse(&bytes[offset..]).map(|(l, o)| (Network::Arp(l), o, 0)),
-        _ => return None
+        _ => {packet.payload = Vec::from(&bytes[offset..]); return None},
     }?;
     packet.network = Some(network);
     offset += sum_offset;
@@ -361,7 +362,7 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
         1 => IcmpLayer::parse(&bytes[offset..]).map(|(l, o)| (Transport::Icmp(l), o)),
         6 => TcpLayer::parse(&bytes[offset..]).map(|(l, o)| (Transport::Tcp(l), o)),
         17 => UdpLayer::parse(&bytes[offset..]).map(|(l, o)| (Transport::Udp(l), o)),
-        _ => return None,
+        _ => {packet.payload = Vec::from(&bytes[offset..]); return None},
     }?;
     packet.transport = Some(transport);
     offset += sum_offset;
@@ -377,6 +378,7 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
                 Http1Layer::parse(&bytes[offset..]).map(|(l, o)| (Application::Http1(l), o))
             }
             else {
+                packet.payload = Vec::from(&bytes[offset..]);
                 return None;
             }
         },
@@ -385,14 +387,16 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
                 DnsLayer::parse(&bytes[offset..]).map(|(l, o)| (Application::Dns(l), o))
             }
             else {
+                packet.payload = Vec::from(&bytes[offset..]);
                 return None;
             }
         },
-        _ => return None,
+        _ => {packet.payload = Vec::from(&bytes[offset..]); return None},
     }?;
     packet.application = Some(application);
     offset += sum_offset;
     packet.data_offset = offset;
+    packet.payload = Vec::from(&bytes[offset..]);
     return Some(());
 }
 
@@ -419,4 +423,5 @@ pub fn dummy_print_packet(packet: PacketLayers) {
         Some(Application::Dns(dns)) => println!("id: {} flags: {}", dns.id, dns.flags),
         _ => println!("No applicaiton layer!")
     }
+    println!("payload: {:?}", packet.payload);
 }
