@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::net::Ipv4Addr;
+use std::net::Ipv6Addr;
 
 // Defines the ethernet layer
 #[derive(Debug, Clone, Copy)]
@@ -24,9 +26,9 @@ pub struct ArpLayer {
 
 // Defines the IP(v4) layer
 #[derive(Debug, Clone, Copy)]
-pub struct IpLayer {
-    pub hdr_len: u8,
-    pub version: u8,
+pub struct Ipv4Layer {
+    pub hdr_len: u8, // actually 4 bits long
+    pub version: u8, // actually 4 bits long
     pub tos: u8,
     pub len: u16,
     pub id: u16,
@@ -36,6 +38,19 @@ pub struct IpLayer {
     pub checksum: u16,
     pub src: Ipv4Addr,
     pub dst: Ipv4Addr
+}
+
+// Defines the IP(v4) layer
+#[derive(Debug, Clone, Copy)]
+pub struct Ipv6Layer {
+    pub version: u8, // actually 4 bits long
+    pub traffic_class: u8,
+    pub flow_label: u32, // actually 20 bits long 
+    pub len: u16,
+    pub next_hdr: u8, // ie protocol
+    pub hpl: u8, // ie ttl
+    pub src: Ipv6Addr,
+    pub dst: Ipv6Addr
 }
 
 // Defines the ICMP layer
@@ -70,22 +85,44 @@ pub struct UdpLayer {
     pub checksum: u16
 }
 
+// Define the DNS layer
+#[derive(Debug, Clone, Copy)]
+pub struct DnsLayer {
+    pub id: u16,
+    pub flags: u16,
+    pub qdcount: u16,
+    pub ancount: u16,
+    pub nscount: u16,
+    pub arcount: u16
+}
+
+#[derive(Debug, Clone)]
+pub struct Http1Layer {
+    pub headers: HashMap<String, String>,
+    pub body: String
+}
+
 // Defines the layers of a captured packet
 #[derive(Debug, Default)]
 pub struct PacketLayers {
     pub link: Option<EthernetLayer>, // link layer
     pub network: Option<Network>, // network layer
     pub transport: Option<Transport>, // transport layer
+    pub application: Option<Application>,
     pub data_offset: usize // Note: raw_packet[data_offset:] is the data body
 }
 
 // enum of currently supported network layer protocols
 #[derive(Debug)]
-pub enum Network { Ip(IpLayer), Arp(ArpLayer) }
+pub enum Network { Ipv4(Ipv4Layer), Ipv6(Ipv6Layer), Arp(ArpLayer) }
 
 // enum of currently supported transport layer protocols
 #[derive(Debug)]
 pub enum Transport { Tcp(TcpLayer), Udp(UdpLayer), Icmp(IcmpLayer) }
+
+// enum of currently supported application layer protocols
+#[derive(Debug)]
+pub enum Application { Dns(DnsLayer), Http1(Http1Layer) }
 
 impl EthernetLayer {
 
@@ -132,7 +169,7 @@ impl ArpLayer {
     }
 }
 
-impl IpLayer {
+impl Ipv4Layer {
 
     // Parse the ip header and determine what is the relative
     // offset of the data body
@@ -142,7 +179,7 @@ impl IpLayer {
         }
         let hdr_len = bytes[0] >> 4;
         let version = bytes[0] & 0x0F;
-        let ip_layer = IpLayer {
+        let ip_layer = Ipv4Layer {
             hdr_len,
             version,
             tos: bytes[1],
@@ -156,6 +193,45 @@ impl IpLayer {
             dst: Ipv4Addr::new(bytes[16], bytes[17], bytes[18], bytes[19])
         };
         return Some((ip_layer, 20));
+    }
+}
+
+impl Ipv6Layer {
+    pub fn parse(bytes: &[u8]) -> Option<(Self, usize)> {
+        if bytes.len() < 40 {
+            return None;
+        }
+        let version = bytes[0] >> 4;
+        let traffic_class = (bytes[0] << 4) | (bytes[1] >> 4);
+        let ipv6_layer = Ipv6Layer {
+            version,
+            traffic_class,
+            flow_label: u32::from_be_bytes([0x00, bytes[1] >> 4, bytes[2], bytes[3]]),
+            len: u16::from_be_bytes([bytes[4], bytes[5]]),
+            next_hdr: bytes[6],
+            hpl: bytes[7],
+            src: Ipv6Addr::new(
+                u16::from_be_bytes([bytes[8], bytes[9]]),
+                u16::from_be_bytes([bytes[10], bytes[11]]),
+                u16::from_be_bytes([bytes[12], bytes[13]]),
+                u16::from_be_bytes([bytes[14], bytes[15]]),
+                u16::from_be_bytes([bytes[16], bytes[17]]),
+                u16::from_be_bytes([bytes[18], bytes[19]]),
+                u16::from_be_bytes([bytes[20], bytes[21]]),
+                u16::from_be_bytes([bytes[22], bytes[23]]),
+            ),
+            dst: Ipv6Addr::new(
+                u16::from_be_bytes([bytes[24], bytes[25]]),
+                u16::from_be_bytes([bytes[26], bytes[27]]),
+                u16::from_be_bytes([bytes[28], bytes[29]]),
+                u16::from_be_bytes([bytes[30], bytes[31]]),
+                u16::from_be_bytes([bytes[32], bytes[33]]),
+                u16::from_be_bytes([bytes[34], bytes[35]]),
+                u16::from_be_bytes([bytes[36], bytes[37]]),
+                u16::from_be_bytes([bytes[38], bytes[39]]),
+            )
+        };
+        return Some((ipv6_layer, 40));
     }
 }
 
@@ -219,6 +295,45 @@ impl UdpLayer {
     } 
 }
 
+impl DnsLayer {
+    pub fn parse(bytes: &[u8]) -> Option<(Self, usize)> {
+        if bytes.len() < 12 {
+            return None;
+        }
+        let dns_layer = DnsLayer {
+            id: u16::from_be_bytes([bytes[0], bytes[1]]),
+            flags: u16::from_be_bytes([bytes[2], bytes[3]]),
+            qdcount: u16::from_be_bytes([bytes[4], bytes[5]]),
+            nscount: u16::from_be_bytes([bytes[6], bytes[7]]),
+            ancount: u16::from_be_bytes([bytes[8], bytes[9]]),
+            arcount: u16::from_be_bytes([bytes[10], bytes[11]])
+        };
+        return Some((dns_layer, 12));
+    }
+}
+
+impl Http1Layer {
+    pub fn parse(bytes: &[u8]) -> Option<(Self, usize)> {
+        let http_text: &str = std::str::from_utf8(bytes).expect("Invalid UTF-8 sequence");
+        let http_split: Vec<&str> = http_text.split("\r\n\r\n").collect();
+        if http_split.len() < 2 {
+            return None;
+        }
+        let http_headers: &str = http_split[0];
+        let http_body: String = http_split[1].to_owned();
+        let http_map: HashMap<String, String> = http_headers
+        .split("\r\n")
+        .filter_map(|pair| pair.split_once(':'))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let http1_layer = Http1Layer {
+            headers: http_map,
+            body: http_body
+        };
+        return Some((http1_layer, bytes.len()))
+    }
+}
+
 pub fn parse(bytes: &[u8]) -> PacketLayers {
     let mut packet = PacketLayers { ..Default::default() };
     let _ = parse_helper(&mut packet, bytes);
@@ -233,7 +348,8 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
     packet.data_offset = offset;
 
     let (network, sum_offset, protocol) = match eth_lyr.ether_type {
-        0x0800 => IpLayer::parse(&bytes[offset..]).map(|(l, o)| (Network::Ip(l), o, l.protocol)),
+        0x0800 => Ipv4Layer::parse(&bytes[offset..]).map(|(l, o)| (Network::Ipv4(l), o, l.protocol)),
+        0x86dd => Ipv6Layer::parse(&bytes[offset..]).map(|(l, o)| (Network::Ipv6(l), o, l.next_hdr)),
         0x0806 => ArpLayer::parse(&bytes[offset..]).map(|(l, o)| (Network::Arp(l), o, 0)),
         _ => return None
     }?;
@@ -251,6 +367,24 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
     offset += sum_offset;
     packet.data_offset = offset;
 
+    let (application, sum_offset) = match packet.transport.as_ref()? {
+        Transport::Tcp(_) => {
+            let methods: &[&[u8]] = &[ 
+                b"GET ", b"POST ", b"PUT ", b"HEAD ",
+                b"DELETE ", b"OPTIONS ", b"PATCH ", b"CONNECT ",
+                b"TRACE ", b"HTTP/1." ];
+            if methods.iter().any(|s| bytes[offset..].starts_with(s)) {
+                Http1Layer::parse(&bytes[offset..]).map(|(l, o)| (Application::Http1(l), o))
+            }
+            else {
+                return None;
+            }
+        },
+        _ => return None,
+    }?;
+    packet.application = Some(application);
+    offset += sum_offset;
+    packet.data_offset = offset;
     return Some(());
 }
 
@@ -258,17 +392,22 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
 pub fn dummy_print_packet(packet: PacketLayers) {
     match &packet.link {
         Some(eth) => println!("{:?} -> {:?}", eth.src_host, eth.dst_host),
-        _ => print!("No link layer!")
+        _ => println!("No link layer!")
     }
     match &packet.network {
-        Some(Network::Ip(ip)) => println!("{} -> {}", ip.src, ip.dst),
+        Some(Network::Ipv4(ip)) => println!("{} -> {}", ip.src, ip.dst),
+        Some(Network::Ipv6(ip)) => println!("{} -> {}: {} and {}", ip.src, ip.dst, ip.version, ip.flow_label),
         Some(Network::Arp(arp)) => println!("ARP op {}", arp.op_code),
-        _ => print!("No network layer!")
+        _ => println!("No network layer!")
     }
     match &packet.transport {
         Some(Transport::Icmp(icmp)) => println!("Code {}, Type {}", icmp.icmp_code, icmp.icmp_type),
         Some(Transport::Tcp(tcp)) => println!("{} -> {}", tcp.src_port, tcp.dst_port),
         Some(Transport::Udp(udp)) => println!("{} -> {}", udp.src_port, udp.dst_port),
-        _ => print!("No transport layer!")
+        _ => println!("No transport layer!")
+    }
+    match &packet.application {
+        Some(Application::Http1(http1)) => println!("{:#?}\n:{}", http1.headers, http1.body),
+        _ => println!("No applicaiton layer!")
     }
 }
