@@ -1,13 +1,16 @@
 services:
   client:
     build:
-      context: ./docker/client
+      context: .
+      dockerfile: docker/client/Dockerfile
     container_name: packet-client
     networks:
       packet-net:
         ipv4_address: 192.168.67.10
     volumes:
       - .:/workspace
+    environment:
+      - CARGO_TARGET_DIR=/tmp/target
     stdin_open: true
     tty: true
     dns:
