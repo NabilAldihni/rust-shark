@@ -47,7 +47,9 @@ impl App {
     }
 
     pub fn fetch_interfaces(&mut self) {
-        self.available_ifaces = get_interfaces();
+        let mut ifaces = get_interfaces();
+        ifaces.sort_by(|a, b| a.name.cmp(&b.name));
+        self.available_ifaces = ifaces;
     }
 
     pub fn select_prev_iface(&mut self) {
