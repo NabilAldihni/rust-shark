@@ -111,10 +111,12 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
         }
     }
 
+    let number_width = app.packets.len().to_string().len().max(3);
     let list_items: Vec<ListItem> = app
         .packets
         .iter()
-        .map(|packet| ListItem::new(capture_line(packet)))
+        .enumerate()
+        .map(|(index, packet)| ListItem::new(capture_line(index + 1, number_width, packet)))
         .collect();
 
     let packet_block = Block::default()
@@ -185,9 +187,13 @@ fn packet_endpoints(packet: &PacketLayers) -> (String, &'static str, String) {
     }
 }
 
-fn capture_line(packet: &PacketLayers) -> Line<'static> {
+fn capture_line(number: usize, number_width: usize, packet: &PacketLayers) -> Line<'static> {
     let (src, dst_label, dst) = packet_endpoints(packet);
     Line::from(vec![
+        Span::styled(
+            format!("{number:>number_width$}  "),
+            Style::default().fg(Color::Yellow),
+        ),
         Span::styled("Protocol: ", Style::default().bold()),
         Span::styled(packet_protocol(packet), Style::default().fg(Color::Gray)),
         Span::styled("    From: ", Style::default().bold()),
