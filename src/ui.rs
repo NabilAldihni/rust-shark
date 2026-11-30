@@ -82,18 +82,18 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
-        .constraints([Constraint::Length(4), Constraint::Fill(1)])
+        .constraints([Constraint::Length(5), Constraint::Fill(1)])
         .split(frame.area());
 
     let follow = if app.follow_latest { "on" } else { "off" };
+    let capture = if app.capture_paused { "paused" } else { "running" };
     frame.render_widget(Paragraph::new(vec![
         Line::from(format!(
-            "Live capture on: {}",
+            "Live capture on: {}    {capture}",
             app.interface.as_ref().unwrap().name
         )),
-        Line::from(format!(
-            "`j`/`k` select    `Enter` details    `f` follow latest ({follow})"
-        )),
+        Line::from("`j`/`k` line    `d`/`u` half page    `Enter` details"),
+        Line::from(format!("`f` follow ({follow})    `space` pause")),
     ])
         .wrap(Wrap { trim: true })
         .block(Block::default()
@@ -105,8 +105,10 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
         sections[0]
     );
 
-    for msg in app.stream.as_ref().expect("stream not set up yet").receiver.try_iter() {
-        app.packets.push(parse(&msg));
+    if !app.capture_paused {
+        for msg in app.stream.as_ref().expect("stream not set up yet").receiver.try_iter() {
+            app.packets.push(parse(&msg));
+        }
     }
 
     let list_items: Vec<ListItem> = app
@@ -122,6 +124,7 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
         .style(Style::default().fg(Color::Yellow));
 
     let viewport_len = packet_block.inner(sections[1]).height as usize;
+    app.page_rows = viewport_len as u16;
     let total = app.packets.len();
 
     if app.follow_latest {
@@ -438,7 +441,7 @@ fn render_packet_detail_screen(app: &mut App, frame: &mut Frame) {
         .split(frame.area());
 
     frame.render_widget(
-        Paragraph::new("`j`/`k` scroll    `Esc`/`q` back to the capture list")
+        Paragraph::new("`j`/`k` line    `d`/`u` half page    `Esc`/`q` back")
             .style(Style::default().fg(Color::Yellow))
             .alignment(Alignment::Center)
             .wrap(Wrap { trim: true })
@@ -461,6 +464,7 @@ fn render_packet_detail_screen(app: &mut App, frame: &mut Frame) {
         .style(Style::default().fg(Color::Yellow));
 
     let inner = block.inner(sections[1]);
+    app.page_rows = inner.height;
     let width = inner.width as usize;
     let lines = packet_detail_lines(&app.packets[app.viewing_packet], app.viewing_packet, width);
     let max_scroll = wrapped_row_count(&lines, width.max(1))

@@ -26,6 +26,8 @@ pub struct App {
     pub packets: Vec<PacketLayers>,
     pub packet_list_state: ListState,
     pub follow_latest: bool,
+    pub capture_paused: bool,
+    pub page_rows: u16,
     pub viewing_packet: usize,
     pub detail_scroll: u16,
     pub should_quit: bool,
@@ -105,6 +107,30 @@ impl App {
         }
     }
 
+    pub fn scroll_packets(&mut self, down: bool) {
+        if self.packets.is_empty() {
+            return;
+        }
+        let step = (self.page_rows / 2).max(1) as usize;
+        let last = self.packets.len() - 1;
+        let start = if self.follow_latest {
+            self.follow_latest = false;
+            last
+        } else {
+            self.packet_list_state.selected().unwrap_or(last)
+        };
+        let next = if down {
+            start.saturating_add(step).min(last)
+        } else {
+            start.saturating_sub(step)
+        };
+        self.packet_list_state.select(Some(next));
+    }
+
+    pub fn toggle_pause(&mut self) {
+        self.capture_paused = !self.capture_paused;
+    }
+
     pub fn toggle_follow(&mut self) {
         self.follow_latest = !self.follow_latest;
         if self.follow_latest {
@@ -125,10 +151,18 @@ impl App {
     }
 
     pub fn scroll_detail(&mut self, down: bool) {
+        self.scroll_detail_by(1, down);
+    }
+
+    pub fn scroll_detail_page(&mut self, down: bool) {
+        self.scroll_detail_by((self.page_rows / 2).max(1), down);
+    }
+
+    fn scroll_detail_by(&mut self, step: u16, down: bool) {
         if down {
-            self.detail_scroll = self.detail_scroll.saturating_add(1);
+            self.detail_scroll = self.detail_scroll.saturating_add(step);
         } else {
-            self.detail_scroll = self.detail_scroll.saturating_sub(1);
+            self.detail_scroll = self.detail_scroll.saturating_sub(step);
         }
     }
 

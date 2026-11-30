@@ -17,6 +17,9 @@ pub fn update(app: &mut App, key_event: KeyEvent) {
             KeyCode::Char('c') | KeyCode::Char('C') if key_event.modifiers == KeyModifiers::CONTROL => app.quit(),
             KeyCode::Up | KeyCode::Char('k') => app.select_prev_packet(),
             KeyCode::Down | KeyCode::Char('j') => app.select_next_packet(),
+            KeyCode::Char('u') => app.scroll_packets(false),
+            KeyCode::Char('d') => app.scroll_packets(true),
+            KeyCode::Char(' ') => app.toggle_pause(),
             KeyCode::Char('f') => app.toggle_follow(),
             KeyCode::Enter => app.open_packet_detail(),
             _ => {}
@@ -26,6 +29,8 @@ pub fn update(app: &mut App, key_event: KeyEvent) {
             KeyCode::Char('c') | KeyCode::Char('C') if key_event.modifiers == KeyModifiers::CONTROL => app.quit(),
             KeyCode::Up | KeyCode::Char('k') => app.scroll_detail(false),
             KeyCode::Down | KeyCode::Char('j') => app.scroll_detail(true),
+            KeyCode::Char('u') => app.scroll_detail_page(false),
+            KeyCode::Char('d') => app.scroll_detail_page(true),
             _ => {}
         }
     };
