@@ -9,7 +9,8 @@ RUN apk add --no-cache \
     bind-tools \
     tcpdump \
     pkgconf \
-    build-base
+    build-base \
+    tmux
 
 # Set our working directory
 WORKDIR /workspace
