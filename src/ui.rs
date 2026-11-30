@@ -427,7 +427,10 @@ fn packet_detail_lines(packet: &PacketLayers, index: usize, width: usize) -> Vec
     lines.push(Line::from(""));
     push_field_rows(
         &mut lines,
-        vec![("data_offset", packet.data_offset.to_string())],
+        vec![
+            ("data_offset", packet.data_offset.to_string()),
+            ("payload", format_bytes(&packet.payload)),
+        ],
         width,
     );
     lines

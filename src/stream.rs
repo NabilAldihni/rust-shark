@@ -1,5 +1,4 @@
 use std::{
-    io,
     sync::mpsc,
     thread,
 };
@@ -50,21 +49,11 @@ impl StreamHandler {
                     };
 
                     if n < 0 {
-                        let error = io::Error::last_os_error();
-
-                        if error.kind() == io::ErrorKind::Interrupted {
-                            continue;
-                        }
+                        continue;
                     }
 
-                    // let n = n as usize;
-                    // if n >= 14 {
-                    //     let _dst = mac_address(&buffer[0..6]);
-                    //     let _src = mac_address(&buffer[6..12]);
-                    //     let _ethertype = u16::from_be_bytes([buffer[12], buffer[13]]);
-                    // }
-
-                    stream_sender.send(buffer.clone()).unwrap();
+                    let n = n as usize;
+                    stream_sender.send(buffer[..n].to_vec()).unwrap();
                 }
             })
         };
