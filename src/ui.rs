@@ -109,83 +109,11 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
         app.packets.push(parse(&msg));
     }
 
-    let mut list_items = Vec::<ListItem>::new();
-
-    for packet in app.packets.iter() {
-        list_items.push(ListItem::new(
-            Line::from(vec![
-                Span::styled(
-                    "From: ",
-                    Style::default().bold()
-                ),
-                Span::styled(
-                    mac_address(&packet.link.unwrap().src_host) + " |\t",
-                    Style::default().fg(Color::Gray)
-                ),
-                Span::styled(
-                    "To: ",
-                    Style::default().bold()
-                ),
-                Span::styled(
-                    mac_address(&packet.link.unwrap().dst_host) + " |\t",
-                    Style::default().fg(Color::Gray)
-                ),
-                Span::styled(
-                    "Ethertype: ",
-                    Style::default().bold()
-                ),
-                Span::styled(
-                    format!("0x{:04x} |\t", packet.link.unwrap().ether_type),
-                    Style::default().fg(Color::Gray)
-                ),
-                match packet.network.as_ref() {
-                    Some(nw) => {
-                        match nw {
-                            Network::Ip(_) => {
-                                Span::styled(
-                                    "IP: ",
-                                    Style::default().bold()
-                                )
-                            },
-                            Network::Arp(_) => {
-                                Span::styled(
-                                    "ARP: ",
-                                    Style::default().bold()
-                                )
-                            }
-                        }
-                    },
-                    None => {
-                        Span::styled(
-                            "Unknown",
-                            Style::default().bold()
-                        )
-                    }
-                },
-                match packet.network.as_ref() {
-                    Some(nw) => {
-                        match nw {
-                            Network::Ip(ip) => {
-                                Span::styled(
-                                    format!("{:?}", ip.src),
-                                    Style::default().bold()
-                                )
-                            },
-                            Network::Arp(arp) => {
-                                Span::styled(
-                                    format!("{:?}", arp.sender_ip),
-                                    Style::default().bold()
-                                )
-                            }
-                        }
-                    },
-                    None => {
-                        Span::from("")
-                    }
-                },
-            ])
-        ));
-    }
+    let list_items: Vec<ListItem> = app
+        .packets
+        .iter()
+        .map(|packet| ListItem::new(capture_line(packet)))
+        .collect();
 
     let packet_block = Block::default()
         .padding(Padding::left(2))
@@ -221,6 +149,53 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
             &mut scrollbar_state,
         );
     }
+}
+
+fn packet_protocol(packet: &PacketLayers) -> &'static str {
+    match &packet.application {
+        Some(Application::Http1(_)) => return "HTTP",
+        Some(Application::Dns(_)) => return "DNS",
+        None => {}
+    }
+    if let Some(Transport::Udp(udp)) = &packet.transport {
+        if udp.src_port == 53 || udp.dst_port == 53 {
+            return "DNS";
+        }
+    }
+    match &packet.network {
+        Some(Network::Arp(_)) => "ARP",
+        _ => match &packet.transport {
+            Some(Transport::Icmp(_)) => "ICMP",
+            _ => "unknown",
+        },
+    }
+}
+
+fn packet_endpoints(packet: &PacketLayers) -> (String, String) {
+    match &packet.network {
+        Some(Network::Ipv4(ip)) => (ip.src.to_string(), ip.dst.to_string()),
+        Some(Network::Ipv6(ip)) => (ip.src.to_string(), ip.dst.to_string()),
+        Some(Network::Arp(arp)) => (arp.sender_ip.to_string(), arp.target_ip.to_string()),
+        None => match &packet.link {
+            Some(link) => (
+                mac_address(&link.src_host),
+                mac_address(&link.dst_host),
+            ),
+            None => ("unknown".to_string(), "unknown".to_string()),
+        },
+    }
+}
+
+fn capture_line(packet: &PacketLayers) -> Line<'static> {
+    let (src, dst) = packet_endpoints(packet);
+    Line::from(vec![
+        Span::styled("Protocol: ", Style::default().bold()),
+        Span::styled(packet_protocol(packet), Style::default().fg(Color::Gray)),
+        Span::styled("    From: ", Style::default().bold()),
+        Span::styled(src, Style::default().fg(Color::Gray)),
+        Span::styled("    To: ", Style::default().bold()),
+        Span::styled(dst, Style::default().fg(Color::Gray)),
+    ])
 }
 
 fn section_title(title: &str) -> Line<'static> {
@@ -314,8 +289,8 @@ fn packet_detail_lines(packet: &PacketLayers, index: usize, width: usize) -> Vec
     lines.push(Line::from(""));
 
     match &packet.network {
-        Some(Network::Ip(ip)) => {
-            lines.push(section_title("Network (IP)"));
+        Some(Network::Ipv4(ip)) => {
+            lines.push(section_title("Network (IPv4)"));
             push_field_rows(
                 &mut lines,
                 vec![
@@ -328,6 +303,23 @@ fn packet_detail_lines(packet: &PacketLayers, index: usize, width: usize) -> Vec
                     ("ttl", ip.ttl.to_string()),
                     ("protocol", ip.protocol.to_string()),
                     ("checksum", format!("0x{:04x}", ip.checksum)),
+                    ("src", ip.src.to_string()),
+                    ("dst", ip.dst.to_string()),
+                ],
+                width,
+            );
+        }
+        Some(Network::Ipv6(ip)) => {
+            lines.push(section_title("Network (IPv6)"));
+            push_field_rows(
+                &mut lines,
+                vec![
+                    ("version", ip.version.to_string()),
+                    ("traffic_class", ip.traffic_class.to_string()),
+                    ("flow_label", ip.flow_label.to_string()),
+                    ("len", ip.len.to_string()),
+                    ("next_hdr", ip.next_hdr.to_string()),
+                    ("hpl", ip.hpl.to_string()),
                     ("src", ip.src.to_string()),
                     ("dst", ip.dst.to_string()),
                 ],
@@ -402,6 +394,36 @@ fn packet_detail_lines(packet: &PacketLayers, index: usize, width: usize) -> Vec
             );
         }
         None => lines.push(section_title("Transport: none")),
+    }
+    lines.push(Line::from(""));
+
+    match &packet.application {
+        Some(Application::Dns(dns)) => {
+            lines.push(section_title("Application (DNS)"));
+            push_field_rows(
+                &mut lines,
+                vec![
+                    ("id", dns.id.to_string()),
+                    ("flags", format!("0x{:04x}", dns.flags)),
+                    ("qdcount", dns.qdcount.to_string()),
+                    ("ancount", dns.ancount.to_string()),
+                    ("nscount", dns.nscount.to_string()),
+                    ("arcount", dns.arcount.to_string()),
+                ],
+                width,
+            );
+        }
+        Some(Application::Http1(http)) => {
+            lines.push(section_title("Application (HTTP/1)"));
+            let mut fields: Vec<(&str, String)> = http
+                .headers
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.clone()))
+                .collect();
+            fields.push(("body", http.body.clone()));
+            push_field_rows(&mut lines, fields, width);
+        }
+        None => lines.push(section_title("Application: none")),
     }
     lines.push(Line::from(""));
     push_field_rows(
