@@ -380,6 +380,14 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
                 return None;
             }
         },
+        Transport::Udp(udp) => {
+            if udp.dst_port == 53 || udp.src_port == 53 {
+                DnsLayer::parse(&bytes[offset..]).map(|(l, o)| (Application::Dns(l), o))
+            }
+            else {
+                return None;
+            }
+        },
         _ => return None,
     }?;
     packet.application = Some(application);
@@ -408,6 +416,7 @@ pub fn dummy_print_packet(packet: PacketLayers) {
     }
     match &packet.application {
         Some(Application::Http1(http1)) => println!("{:#?}\n:{}", http1.headers, http1.body),
+        Some(Application::Dns(dns)) => println!("id: {} flags: {}", dns.id, dns.flags),
         _ => println!("No applicaiton layer!")
     }
 }
