@@ -2,7 +2,9 @@ use netdev::{get_interfaces, Interface};
 use ratatui::widgets::ListState;
 
 use crate::{
-    parser::PacketLayers, stream::StreamHandler
+    app::Screen::*,
+    parser::PacketLayers, 
+    stream::StreamHandler
 };
 
 #[derive(Debug, Default)]
@@ -23,7 +25,9 @@ pub struct App {
     pub interface: Option<Interface>,
     pub packets: Vec<PacketLayers>,
     pub packet_list_state: ListState,
+    pub follow_latest: bool,
     pub viewing_packet: usize,
+    pub detail_scroll: u16,
     pub should_quit: bool,
 
     pub stream: Option<StreamHandler>,
@@ -70,6 +74,12 @@ impl App {
         if self.packets.is_empty() {
             return;
         }
+        if self.follow_latest {
+            self.follow_latest = false;
+            let last = self.packets.len() - 1;
+            self.packet_list_state.select(Some(last.saturating_sub(1)));
+            return;
+        }
         let i = self.packet_list_state.selected().unwrap_or(0);
         if i == 0 {
             self.packet_list_state.select(Some(self.packets.len() - 1));
@@ -82,11 +92,25 @@ impl App {
         if self.packets.is_empty() {
             return;
         }
+        if self.follow_latest {
+            self.follow_latest = false;
+            self.packet_list_state.select(Some(self.packets.len() - 1));
+            return;
+        }
         let i = self.packet_list_state.selected().unwrap_or(0);
         if i >= self.packets.len() - 1 {
             self.packet_list_state.select(Some(0));
         } else {
             self.packet_list_state.select(Some(i + 1));
+        }
+    }
+
+    pub fn toggle_follow(&mut self) {
+        self.follow_latest = !self.follow_latest;
+        if self.follow_latest {
+            *self.packet_list_state.selected_mut() = None;
+        } else if !self.packets.is_empty() {
+            self.packet_list_state.select(Some(self.packets.len() - 1));
         }
     }
 
@@ -96,7 +120,16 @@ impl App {
         }
         let i = self.packet_list_state.selected().unwrap_or(self.packets.len() - 1);
         self.viewing_packet = i;
+        self.detail_scroll = 0;
         self.current_screen = PacketDetail;
+    }
+
+    pub fn scroll_detail(&mut self, down: bool) {
+        if down {
+            self.detail_scroll = self.detail_scroll.saturating_add(1);
+        } else {
+            self.detail_scroll = self.detail_scroll.saturating_sub(1);
+        }
     }
 
     pub fn close_packet_detail(&mut self) {

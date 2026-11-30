@@ -1,5 +1,5 @@
 use ratatui::{
-    Frame, layout::*, style::{Color, Style}, text::{Line, Span}, widgets::{Block, BorderType, Borders, List, ListItem, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState}
+    Frame, layout::*, style::{Color, Style}, text::{Line, Span}, widgets::{Block, BorderType, Borders, List, ListItem, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap}
 };
 
 use crate::{
@@ -82,12 +82,20 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
-        .constraints([Constraint::Length(3), Constraint::Fill(1)])
+        .constraints([Constraint::Length(4), Constraint::Fill(1)])
         .split(frame.area());
 
-    frame.render_widget(Paragraph::new(format!(
-        "Live capture on: {} — `j`/`k` select, `Enter` details\n",
-        app.interface.clone().unwrap().name))
+    let follow = if app.follow_latest { "on" } else { "off" };
+    frame.render_widget(Paragraph::new(vec![
+        Line::from(format!(
+            "Live capture on: {}",
+            app.interface.as_ref().unwrap().name
+        )),
+        Line::from(format!(
+            "`j`/`k` select    `Enter` details    `f` follow latest ({follow})"
+        )),
+    ])
+        .wrap(Wrap { trim: true })
         .block(Block::default()
             .padding(Padding::horizontal(2))
             .borders(Borders::ALL)
@@ -179,10 +187,6 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
         ));
     }
 
-    if !list_items.is_empty() && app.packet_list_state.selected().is_none() {
-        app.packet_list_state.select_last();
-    }
-
     let packet_block = Block::default()
         .padding(Padding::left(2))
         .borders(Borders::ALL)
@@ -191,6 +195,13 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
 
     let viewport_len = packet_block.inner(sections[1]).height as usize;
     let total = app.packets.len();
+
+    if app.follow_latest {
+        *app.packet_list_state.selected_mut() = None;
+        *app.packet_list_state.offset_mut() = total.saturating_sub(viewport_len);
+    } else if !list_items.is_empty() && app.packet_list_state.selected().is_none() {
+        app.packet_list_state.select(Some(total - 1));
+    }
 
     let list = List::new(list_items)
         .highlight_style(Style::default().fg(Color::Red))
@@ -212,118 +223,196 @@ fn render_capture_screen(app: &mut App, frame: &mut Frame) {
     }
 }
 
-fn render_packet_detail_screen(app: &mut App, frame: &mut Frame) {
-    let packet = &app.packets[app.viewing_packet];
-
-    let mut lines = Vec::<Line>::new();
-    lines.push(Line::from(Span::styled(
-        format!("Packet #{}", app.viewing_packet + 1),
+fn section_title(title: &str) -> Line<'static> {
+    Line::from(Span::styled(
+        title.to_string(),
         Style::default().bold().fg(Color::Yellow),
-    )));
+    ))
+}
+
+fn labeled(label: &str, value: &str) -> Vec<Span<'static>> {
+    vec![
+        Span::styled(format!("{label}: "), Style::default().bold()),
+        Span::styled(value.to_string(), Style::default().fg(Color::Gray)),
+    ]
+}
+
+fn spans_width(spans: &[Span]) -> usize {
+    spans.iter().map(Span::width).sum()
+}
+
+fn push_field_rows(lines: &mut Vec<Line<'static>>, fields: Vec<(&str, String)>, width: usize) {
+    let mut rest = fields.into_iter().peekable();
+    while let Some((label, value)) = rest.next() {
+        let left = labeled(label, &value);
+        let left_width = spans_width(&left);
+        let column = width / 2;
+        let pair = rest.peek().and_then(|(next_label, next_value)| {
+            let right = labeled(next_label, next_value);
+            let right_width = spans_width(&right);
+            (width >= 40 && left_width + 2 <= column && right_width <= column).then_some(right)
+        });
+        if let Some(right) = pair {
+            rest.next();
+            let pad = column.saturating_sub(left_width);
+            let mut spans = left;
+            spans.push(Span::raw(" ".repeat(pad)));
+            spans.extend(right);
+            lines.push(Line::from(spans));
+        } else {
+            lines.push(Line::from(left));
+        }
+    }
+}
+
+fn wrapped_row_count(lines: &[Line], width: usize) -> usize {
+    lines
+        .iter()
+        .map(|line| {
+            let line_width = line.width();
+            if width == 0 || line_width == 0 {
+                1
+            } else {
+                let rows = line_width.div_ceil(width);
+                if line_width > width { rows + 1 } else { rows }
+            }
+        })
+        .sum()
+}
+
+fn format_bytes(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return "none".to_string();
+    }
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn packet_detail_lines(packet: &PacketLayers, index: usize, width: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    lines.push(section_title(&format!("Packet #{}", index + 1)));
     lines.push(Line::from(""));
 
     match &packet.link {
         Some(link) => {
-            lines.push(Line::from(Span::styled(
-                "Link (Ethernet)",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!("  dst_host: {}", mac_address(&link.dst_host)),
-                Style::default().fg(Color::Gray),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!("  src_host: {}", mac_address(&link.src_host)),
-                Style::default().fg(Color::Gray),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!("  ether_type: 0x{:04x}", link.ether_type),
-                Style::default().fg(Color::Gray),
-            )));
+            lines.push(section_title("Link (Ethernet)"));
+            push_field_rows(
+                &mut lines,
+                vec![
+                    ("dst_host", mac_address(&link.dst_host)),
+                    ("src_host", mac_address(&link.src_host)),
+                    ("ether_type", format!("0x{:04x}", link.ether_type)),
+                ],
+                width,
+            );
         }
-        None => {
-            lines.push(Line::from(Span::styled(
-                "Link (Ethernet): none",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-        }
+        None => lines.push(section_title("Link (Ethernet): none")),
     }
     lines.push(Line::from(""));
 
     match &packet.network {
         Some(Network::Ip(ip)) => {
-            lines.push(Line::from(Span::styled(
-                "Network (IP)",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!("  {ip:?}"),
-                Style::default().fg(Color::Gray),
-            )));
+            lines.push(section_title("Network (IP)"));
+            push_field_rows(
+                &mut lines,
+                vec![
+                    ("version", ip.version.to_string()),
+                    ("hdr_len", ip.hdr_len.to_string()),
+                    ("tos", ip.tos.to_string()),
+                    ("len", ip.len.to_string()),
+                    ("id", ip.id.to_string()),
+                    ("offset", ip.offset.to_string()),
+                    ("ttl", ip.ttl.to_string()),
+                    ("protocol", ip.protocol.to_string()),
+                    ("checksum", format!("0x{:04x}", ip.checksum)),
+                    ("src", ip.src.to_string()),
+                    ("dst", ip.dst.to_string()),
+                ],
+                width,
+            );
         }
         Some(Network::Arp(arp)) => {
-            lines.push(Line::from(Span::styled(
-                "Network (ARP)",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!("  {arp:?}"),
-                Style::default().fg(Color::Gray),
-            )));
+            lines.push(section_title("Network (ARP)"));
+            push_field_rows(
+                &mut lines,
+                vec![
+                    ("hrd_format", arp.hrd_format.to_string()),
+                    ("pro_format", format!("0x{:04x}", arp.pro_format)),
+                    ("hrd_addr_len", arp.hrd_addr_len.to_string()),
+                    ("pro_addr_len", arp.pro_addr_len.to_string()),
+                    ("op_code", arp.op_code.to_string()),
+                    ("sender_mac", mac_address(&arp.sender_mac)),
+                    ("sender_ip", arp.sender_ip.to_string()),
+                    ("target_mac", mac_address(&arp.target_mac)),
+                    ("target_ip", arp.target_ip.to_string()),
+                ],
+                width,
+            );
         }
-        None => {
-            lines.push(Line::from(Span::styled(
-                "Network: none",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-        }
+        None => lines.push(section_title("Network: none")),
     }
     lines.push(Line::from(""));
 
     match &packet.transport {
         Some(Transport::Tcp(tcp)) => {
-            lines.push(Line::from(Span::styled(
-                "Transport (TCP)",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!("  {tcp:?}"),
-                Style::default().fg(Color::Gray),
-            )));
+            lines.push(section_title("Transport (TCP)"));
+            push_field_rows(
+                &mut lines,
+                vec![
+                    ("src_port", tcp.src_port.to_string()),
+                    ("dst_port", tcp.dst_port.to_string()),
+                    ("seq_num", tcp.seq_num.to_string()),
+                    ("ack", tcp.ack.to_string()),
+                    ("offset", tcp.offset.to_string()),
+                    ("flags", format!("0x{:02x}", tcp.flags)),
+                    ("window", tcp.window.to_string()),
+                    ("checksum", format!("0x{:04x}", tcp.checksum)),
+                    ("urg_ptr", tcp.urg_ptr.to_string()),
+                    ("options", format_bytes(&tcp.options)),
+                ],
+                width,
+            );
         }
         Some(Transport::Udp(udp)) => {
-            lines.push(Line::from(Span::styled(
-                "Transport (UDP)",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!("  {udp:?}"),
-                Style::default().fg(Color::Gray),
-            )));
+            lines.push(section_title("Transport (UDP)"));
+            push_field_rows(
+                &mut lines,
+                vec![
+                    ("src_port", udp.src_port.to_string()),
+                    ("dst_port", udp.dst_port.to_string()),
+                    ("len", udp.len.to_string()),
+                    ("checksum", format!("0x{:04x}", udp.checksum)),
+                ],
+                width,
+            );
         }
         Some(Transport::Icmp(icmp)) => {
-            lines.push(Line::from(Span::styled(
-                "Transport (ICMP)",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!("  {icmp:?}"),
-                Style::default().fg(Color::Gray),
-            )));
+            lines.push(section_title("Transport (ICMP)"));
+            push_field_rows(
+                &mut lines,
+                vec![
+                    ("icmp_type", icmp.icmp_type.to_string()),
+                    ("icmp_code", icmp.icmp_code.to_string()),
+                    ("icmp_sum", format!("0x{:04x}", icmp.icmp_sum)),
+                ],
+                width,
+            );
         }
-        None => {
-            lines.push(Line::from(Span::styled(
-                "Transport: none",
-                Style::default().bold().fg(Color::Yellow),
-            )));
-        }
+        None => lines.push(section_title("Transport: none")),
     }
     lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        format!("data_offset: {}", packet.data_offset),
-        Style::default().fg(Color::Gray),
-    )));
+    push_field_rows(
+        &mut lines,
+        vec![("data_offset", packet.data_offset.to_string())],
+        width,
+    );
+    lines
+}
 
+fn render_packet_detail_screen(app: &mut App, frame: &mut Frame) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
@@ -331,9 +420,10 @@ fn render_packet_detail_screen(app: &mut App, frame: &mut Frame) {
         .split(frame.area());
 
     frame.render_widget(
-        Paragraph::new("Press `Esc` or `q` to return to the capture list.")
+        Paragraph::new("`j`/`k` scroll    `Esc`/`q` back to the capture list")
             .style(Style::default().fg(Color::Yellow))
             .alignment(Alignment::Center)
+            .wrap(Wrap { trim: true })
             .block(
                 Block::default()
                     .padding(Padding::horizontal(2))
@@ -344,17 +434,26 @@ fn render_packet_detail_screen(app: &mut App, frame: &mut Frame) {
         sections[0],
     );
 
+    let block = Block::default()
+        .title("Packet details")
+        .title_alignment(Alignment::Center)
+        .padding(Padding::horizontal(1))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .style(Style::default().fg(Color::Yellow));
+
+    let inner = block.inner(sections[1]);
+    let width = inner.width as usize;
+    let lines = packet_detail_lines(&app.packets[app.viewing_packet], app.viewing_packet, width);
+    let max_scroll = wrapped_row_count(&lines, width.max(1))
+        .saturating_sub(inner.height as usize) as u16;
+    app.detail_scroll = app.detail_scroll.min(max_scroll);
+
     frame.render_widget(
         Paragraph::new(lines)
-            .block(
-                Block::default()
-                    .title("Packet details")
-                    .title_alignment(Alignment::Center)
-                    .padding(Padding::left(2))
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded)
-                    .style(Style::default().fg(Color::Yellow)),
-            ),
+            .wrap(Wrap { trim: false })
+            .scroll((app.detail_scroll, 0))
+            .block(block),
         sections[1],
     );
 }
