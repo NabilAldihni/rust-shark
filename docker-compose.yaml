@@ -1,0 +1,28 @@
+services:
+  client:
+    build:
+      context: ./docker/client
+    container_name: packet-client
+    networks:
+      packet-net:
+        ipv4_address: 192.168.67.10
+    stdin_open: true
+    tty: true
+    cap_add:
+      - NET_RAW
+
+  server:
+    build:
+      context: ./docker/server
+    container_name: packet-server
+    networks:
+      packet-net:
+        ipv4_address: 192.168.67.20
+
+networks:
+  packet-net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.168.67.0/24
