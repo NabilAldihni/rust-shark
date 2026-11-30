@@ -157,11 +157,6 @@ fn packet_protocol(packet: &PacketLayers) -> &'static str {
         Some(Application::Dns(_)) => return "DNS",
         None => {}
     }
-    if let Some(Transport::Udp(udp)) = &packet.transport {
-        if udp.src_port == 53 || udp.dst_port == 53 {
-            return "DNS";
-        }
-    }
     match &packet.network {
         Some(Network::Arp(_)) => "ARP",
         _ => match &packet.transport {
