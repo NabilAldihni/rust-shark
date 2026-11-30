@@ -7,6 +7,7 @@ RUN apk add --no-cache \
     iproute2 \
     iputils \
     bind-tools \
+    vim \
     tcpdump \
     pkgconf \
     build-base

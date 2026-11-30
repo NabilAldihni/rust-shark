@@ -166,29 +166,30 @@ fn packet_protocol(packet: &PacketLayers) -> &'static str {
     }
 }
 
-fn packet_endpoints(packet: &PacketLayers) -> (String, String) {
+fn packet_endpoints(packet: &PacketLayers) -> (String, &'static str, String) {
     match &packet.network {
-        Some(Network::Ipv4(ip)) => (ip.src.to_string(), ip.dst.to_string()),
-        Some(Network::Ipv6(ip)) => (ip.src.to_string(), ip.dst.to_string()),
-        Some(Network::Arp(arp)) => (arp.sender_ip.to_string(), arp.target_ip.to_string()),
+        Some(Network::Ipv4(ip)) => (ip.src.to_string(), "To: ", ip.dst.to_string()),
+        Some(Network::Ipv6(ip)) => (ip.src.to_string(), "To: ", ip.dst.to_string()),
+        Some(Network::Arp(arp)) => (arp.sender_ip.to_string(), "Asking: ", arp.target_ip.to_string()),
         None => match &packet.link {
             Some(link) => (
                 mac_address(&link.src_host),
+                "To: ",
                 mac_address(&link.dst_host),
             ),
-            None => ("unknown".to_string(), "unknown".to_string()),
+            None => ("unknown".to_string(), "To: ", "unknown".to_string()),
         },
     }
 }
 
 fn capture_line(packet: &PacketLayers) -> Line<'static> {
-    let (src, dst) = packet_endpoints(packet);
+    let (src, dst_label, dst) = packet_endpoints(packet);
     Line::from(vec![
         Span::styled("Protocol: ", Style::default().bold()),
         Span::styled(packet_protocol(packet), Style::default().fg(Color::Gray)),
         Span::styled("    From: ", Style::default().bold()),
         Span::styled(src, Style::default().fg(Color::Gray)),
-        Span::styled("    To: ", Style::default().bold()),
+        Span::styled(format!("    {dst_label}"), Style::default().bold()),
         Span::styled(dst, Style::default().fg(Color::Gray)),
     ])
 }
