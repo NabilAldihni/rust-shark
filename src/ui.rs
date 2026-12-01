@@ -9,7 +9,6 @@ use crate::{
 };
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
-    // Cut the given rectangle into three vertical pieces
     let popup_layout = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -19,7 +18,6 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         ])
         .split(r);
 
-    // Then cut the middle vertical piece into three width-wise pieces
     Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
@@ -27,7 +25,7 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
             Constraint::Percentage(percent_x),
             Constraint::Percentage((100 - percent_x) / 2),
         ])
-        .split(popup_layout[1])[1] // Return the middle chunk
+        .split(popup_layout[1])[1] 
 }
 
 fn render_interface_selection_screen(app: &mut App, frame: &mut Frame) {
@@ -175,7 +173,14 @@ fn packet_endpoints(packet: &PacketLayers) -> (String, &'static str, String) {
     match &packet.network {
         Some(Network::Ipv4(ip)) => (ip.src.to_string(), "To: ", ip.dst.to_string()),
         Some(Network::Ipv6(ip)) => (ip.src.to_string(), "To: ", ip.dst.to_string()),
-        Some(Network::Arp(arp)) => (arp.sender_ip.to_string(), "Asking: ", arp.target_ip.to_string()),
+        Some(Network::Arp(arp)) => {
+            let label = match arp.op_code {
+                1 => "Asking: ",
+                2 => "Replying: ",
+                _ => "To: ",
+            };
+            (arp.sender_ip.to_string(), label, arp.target_ip.to_string())
+        }
         None => match &packet.link {
             Some(link) => (
                 mac_address(&link.src_host),
