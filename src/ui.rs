@@ -163,6 +163,8 @@ fn packet_protocol(packet: &PacketLayers) -> &'static str {
     match &packet.network {
         Some(Network::Arp(_)) => "ARP",
         _ => match &packet.transport {
+            Some(Transport::Tcp(_)) => "TCP",
+            Some(Transport::Udp(_)) => "UDP",
             Some(Transport::Icmp(_)) => "ICMP",
             _ => "unknown",
         },
