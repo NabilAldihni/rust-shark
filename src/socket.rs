@@ -4,7 +4,6 @@ use std::mem::size_of;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 const ETH_P_ALL: u16 = 0x0003;
-// const PACKET_OUTGOING: u8 = 4;
 const IF_LOCATION: &str = "/sys/class/net/";
 const IF_FILE: &str = "ifindex";
 
