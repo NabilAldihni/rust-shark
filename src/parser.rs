@@ -96,6 +96,7 @@ pub struct DnsLayer {
     pub arcount: u16
 }
 
+// Define the HTTP/1.1 layer
 #[derive(Debug, Clone)]
 pub struct Http1Layer {
     pub headers: HashMap<String, String>,
@@ -255,7 +256,7 @@ impl IcmpLayer {
 impl TcpLayer {
     // Parse the tcp header and determine what is the relative
     // offset of the data body (sometimes there's no body but
-    // just to be consisten we'll still return offset)
+    // just to be consistent we'll still return offset)
     pub fn parse(bytes: &[u8]) -> Option<(Self, usize)> {
         if bytes.len() < 20 {
             return None;
@@ -282,6 +283,9 @@ impl TcpLayer {
 }
 
 impl UdpLayer {
+    // Parse the udp header and determine what is the relative
+    // offset of the data body (sometimes there's no body but
+    // just to be consistent we'll still return offset)
     pub fn parse(bytes: &[u8]) -> Option<(Self, usize)> {
         if bytes.len() < 8 {
             return None;
@@ -297,6 +301,9 @@ impl UdpLayer {
 }
 
 impl DnsLayer {
+    // Parse the dns header and determine what is the relative
+    // offset of the data body (never has a body but
+    // just to be consistent we'll still return offset)
     pub fn parse(bytes: &[u8]) -> Option<(Self, usize)> {
         if bytes.len() < 12 {
             return None;
@@ -314,6 +321,9 @@ impl DnsLayer {
 }
 
 impl Http1Layer {
+    // Parse the http/1.1 header and determine what is the relative
+    // offset of the data body (rest of raw packets are considered
+    // the body but just to be consistent we'll still return offset)
     pub fn parse(bytes: &[u8]) -> Option<(Self, usize)> {
         let http_text: &str = std::str::from_utf8(bytes).expect("Invalid UTF-8 sequence");
         let http_split: Vec<&str> = http_text.split("\r\n\r\n").collect();
@@ -335,19 +345,26 @@ impl Http1Layer {
     }
 }
 
+// parse raw bytes packet to a PacketLayers struct that contains
+// all the packets layers (out of the ones that are supported)
 pub fn parse(bytes: &[u8]) -> PacketLayers {
     let mut packet = PacketLayers { ..Default::default() };
     let _ = parse_helper(&mut packet, bytes);
     return packet;
 }
 
+// helper that runs the layer peeling process of the raw packet
+// layer to initialize the PacketLayers struct
 pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
     let mut offset = 0 as usize;
+
+    // parse the link layer
     let (eth_lyr, sum_offset) = EthernetLayer::parse(bytes)?;
     packet.link = Some(eth_lyr);
     offset += sum_offset;
     packet.data_offset = offset;
 
+    // parse the network layer based on ethernet type
     let (network, sum_offset, protocol) = match eth_lyr.ether_type {
         0x0800 => Ipv4Layer::parse(&bytes[offset..]).map(|(l, o)| (Network::Ipv4(l), o, l.protocol)),
         0x86dd => Ipv6Layer::parse(&bytes[offset..]).map(|(l, o)| (Network::Ipv6(l), o, l.next_hdr)),
@@ -358,6 +375,7 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
     offset += sum_offset;
     packet.data_offset = offset;
 
+    // parse the transport layer based on network header protocol
     let (transport, sum_offset) = match protocol {
         1 => IcmpLayer::parse(&bytes[offset..]).map(|(l, o)| (Transport::Icmp(l), o)),
         6 => TcpLayer::parse(&bytes[offset..]).map(|(l, o)| (Transport::Tcp(l), o)),
@@ -368,6 +386,7 @@ pub fn parse_helper(packet: &mut PacketLayers, bytes: &[u8]) -> Option<()> {
     offset += sum_offset;
     packet.data_offset = offset;
 
+    // parse the application layer based on a packet content inspection
     let (application, sum_offset) = match packet.transport.as_ref()? {
         Transport::Tcp(_) => {
             let methods: &[&[u8]] = &[ 
